@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>점심 식수 체크 (카메라 스캔)</title>
+  <!-- QR/바코드 카메라 인식 라이브러리 -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; }
+    body {
+      background-color: #111827;
+      color: #f9fafb;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1.5rem;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .header {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #1f2937;
+      padding: 1.2rem 1.8rem;
+      border-radius: 16px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    }
+    .clock-box .date { font-size: 1.1rem; color: #9ca3af; margin-bottom: 0.2rem; }
+    .clock-box .time { font-size: 2.2rem; font-weight: 700; color: #ffffff; letter-spacing: 1px; }
+    .count-box { text-align: right; }
+    .count-box .label { font-size: 1rem; color: #9ca3af; }
+    .count-box .number { font-size: 2.8rem; font-weight: 800; color: #34d399; }
+    .count-box .unit { font-size: 1.2rem; color: #d1d5db; }
+
+    .main-card {
+      width: 100%;
+      max-width: 960px;
+      flex: 1;
+      margin: 1.2rem 0;
+      background: #1f2937;
+      border-radius: 24px;
+      border: 4px solid #374151;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      padding: 1.5rem;
+      transition: all 0.25s ease;
+      overflow-y: auto;
+    }
+    .main-card.success { background: #064e3b; border-color: #10b981; }
+    .main-card.warning { background: #78350f; border-color: #f59e0b; }
+    .main-card.error   { background: #7f1d1d; border-color: #ef4444; }
+    .main-card.loading { background: #1e3a8a; border-color: #3b82f6; }
+
+    /* 카메라 뷰파인더 영역 */
+    #reader-wrapper {
+      width: 100%;
+      max-width: 340px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 3px solid #4b5563;
+      background: #000;
+      margin-bottom: 1rem;
+    }
+    #reader { width: 100%; }
+    #reader__dashboard_section_csr span,
+    #reader__dashboard_section_swaplink { display: none !important; }
+
+    .status-title { font-size: 2rem; font-weight: 700; margin-bottom: 0.5rem; word-break: keep-all; }
+    .status-sub { font-size: 1.2rem; color: #d1d5db; }
+
+    .input-area { margin-top: 1rem; width: 100%; max-width: 340px; }
+    #barcodeInput {
+      width: 100%;
+      padding: 0.7rem 1rem;
+      font-size: 1.1rem;
+      text-align: center;
+      border-radius: 10px;
+      border: 1px solid #4b5563;
+      background: #111827;
+      color: #fff;
+      outline: none;
+    }
+
+    .footer {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .focus-indicator { font-size: 0.95rem; color: #9ca3af; display: flex; align-items: center; gap: 8px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #10b981; display: inline-block; }
+    .btn-group { display: flex; gap: 10px; }
+    .btn-action {
+      background: #374151;
+      color: #f9fafb;
+      border: none;
+      padding: 0.85rem 1.4rem;
+      font-size: 1rem;
+      font-weight: 600;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    .btn-action:hover { background: #4b5563; }
+    .btn-cam { background: #2563eb; }
+    .btn-cam:hover { background: #1d4ed8; }
+
+    /* 수동 체크 모달 */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.75);
+      justify-content: center;
+      align-items: center;
+      z-index: 100;
+    }
+    .modal {
+      background: #1f2937;
+      width: 90%;
+      max-width: 500px;
+      border-radius: 16px;
+      padding: 1.8rem;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+    .modal-header h2 { font-size: 1.4rem; }
+    .btn-close { background: none; border: none; color: #9ca3af; font-size: 1.8rem; cursor: pointer; }
+    #searchInput {
+      width: 100%;
+      padding: 0.8rem 1rem;
+      font-size: 1.1rem;
+      border-radius: 8px;
+      border: 1px solid #4b5563;
+      background: #111827;
+      color: #fff;
+      margin-bottom: 1rem;
+    }
+    .emp-list { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; }
+    .emp-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.9rem 1rem;
+      background: #374151;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .emp-item:hover { background: #4b5563; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div class="clock-box">
+      <div class="date" id="dateText">----년 --월 --일</div>
+      <div class="time" id="timeText">00:00:00</div>
+    </div>
+    <div class="count-box">
+      <div class="label">오늘 점심 식수 인원</div>
+      <div><span class="number" id="todayCount">0</span> <span class="unit">명</span></div>
+    </div>
+  </div>
+
+  <div class="main-card" id="statusCard">
+    <div id="reader-wrapper">
+      <div id="reader"></div>
+    </div>
+
+    <div class="status-title" id="statusTitle">카메라에 QR / 바코드를 비춰주세요</div>
+    <div class="status-sub" id="statusSub">사각형 안에 사원증 QR 또는 바코드를 대면 자동 인식됩니다.</div>
+
+    <div class="input-area">
+      <input type="text" id="barcodeInput" placeholder="사번 직접 입력 후 Enter" autocomplete="off">
+    </div>
+  </div>
+
+  <div class="footer">
+    <div class="focus-indicator">
+      <span class="dot" id="camDot"></span> <span id="camStatusText">카메라 스캔 준비 중</span>
+    </div>
+    <div class="btn-group">
+      <button class="btn-action btn-cam" onclick="restartCamera()">카메라 재시작</button>
+      <button class="btn-action" onclick="openManualModal()">수동 체크</button>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="manualModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>직원 이름 / 사번 검색</h2>
+        <button class="btn-close" onclick="closeManualModal()">&times;</button>
+      </div>
+      <input type="text" id="searchInput" placeholder="이름 또는 사원번호 입력..." oninput="filterEmployees()">
+      <div class="emp-list" id="empList"></div>
+    </div>
+  </div>
+
+  <script>
+    // ============================================================
+    // ★ 설정: 아래 두 값만 본인 것으로 바꾸세요
+    // ============================================================
+    const API_URL = 'https://script.google.com/macros/s/AKfycby_1yLneUR37EmQ4oeVQQ892V_qpZx8BrvF3L-QLwG8bz0JoGqpHo5JEVNCqzgnIrpf/exec';  // 예: https://script.google.com/macros/s/AKfy.../exec
+    const API_KEY = 'lunchgy3c';                                  // Code.gs의 API_KEY와 동일하게
+    const CAMERA_FACING = 'user';                                  // 'user' = 전면, 'environment' = 후면
+    // ============================================================
+
+    let employees = [];
+    let isProcessing = false;
+    let resetTimer = null;
+    let html5QrCode = null;
+    let lastScannedCode = '';
+    let lastScanTime = 0;
+
+    const barcodeInput = document.getElementById('barcodeInput');
+    const statusCard = document.getElementById('statusCard');
+    const statusTitle = document.getElementById('statusTitle');
+    const statusSub = document.getElementById('statusSub');
+    const todayCountEl = document.getElementById('todayCount');
+
+    // Apps Script API 호출
+    async function callApi(params) {
+      const url = API_URL + '?' + new URLSearchParams({ ...params, key: API_KEY });
+      const res = await fetch(url, { redirect: 'follow' });
+      return await res.json();
+    }
+
+    // 1. 실시간 시계
+    function updateClock() {
+      const now = new Date();
+      const days = ['일', '월', '화', '수', '목', '금', '토'];
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+      document.getElementById('dateText').textContent = `${yyyy}년 ${mm}월 ${dd}일 (${days[now.getDay()]})`;
+      document.getElementById('timeText').textContent = now.toTimeString().split(' ')[0];
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    // 2. 효과음
+    function playBeep(type) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        if (type === 'success') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(880, ctx.currentTime);
+          osc.frequency.setValueAtTime(1174.66, ctx.currentTime + 0.1);
+          gain.gain.setValueAtTime(0.3, ctx.currentTime);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.25);
+        } else if (type === 'warning') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(440, ctx.currentTime);
+          gain.gain.setValueAtTime(0.3, ctx.currentTime);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.35);
+        } else {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(220, ctx.currentTime);
+          gain.gain.setValueAtTime(0.3, ctx.currentTime);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.5);
+        }
+      } catch (e) {}
+    }
+
+    // 3. 카메라 스캐너 시작
+    function startFrontCamera() {
+      if (!html5QrCode) {
+        html5QrCode = new Html5Qrcode("reader");
+      }
+
+      const config = {
+        fps: 10,
+        qrbox: { width: 280, height: 140 },   // 바코드(가로로 긴 형태)에 맞춘 영역
+        aspectRatio: 1.333334,
+        formatsToSupport: [
+          Html5QrcodeSupportedFormats.QR_CODE,
+          Html5QrcodeSupportedFormats.CODE_128,
+          Html5QrcodeSupportedFormats.CODE_39,
+          Html5QrcodeSupportedFormats.EAN_13
+        ]
+      };
+
+      html5QrCode.start(
+        { facingMode: CAMERA_FACING },
+        config,
+        onScanSuccess,
+        () => {}
+      ).then(() => {
+        document.getElementById('camStatusText').textContent = '카메라 스캔 작동 중';
+        document.getElementById('camDot').style.background = '#10b981';
+      }).catch(err => {
+        document.getElementById('camStatusText').textContent = '카메라 권한을 허용해 주세요';
+        document.getElementById('camDot').style.background = '#ef4444';
+        console.error(err);
+      });
+    }
+
+    function restartCamera() {
+      if (html5QrCode && html5QrCode.isScanning) {
+        html5QrCode.stop().then(() => startFrontCamera()).catch(() => startFrontCamera());
+      } else {
+        startFrontCamera();
+      }
+    }
+
+    // 4. 카메라 인식 콜백
+    function onScanSuccess(decodedText) {
+      const now = Date.now();
+      const code = String(decodedText).trim();
+      if (!code || isProcessing) return;
+
+      // 같은 코드를 3.5초 이내 연속 인식하는 것 방지
+      if (code === lastScannedCode && (now - lastScanTime) < 3500) {
+        return;
+      }
+
+      lastScannedCode = code;
+      lastScanTime = now;
+      submitCheckIn(code, '카메라QR');
+    }
+
+    // 5. 초기 로드
+    window.onload = function() {
+      callApi({ action: 'init' }).then(function(data) {
+        if (data && data.employees) {
+          todayCountEl.textContent = data.todayCount;
+          employees = data.employees;
+        } else if (data && data.message) {
+          setCardState('error', '❌ ' + data.message, 'API_KEY 또는 배포 설정을 확인해 주세요.');
+        }
+      }).catch(function(err) {
+        console.error(err);
+        setCardState('error', '❌ 서버 연결 실패', 'API_URL과 배포 설정(액세스: 모든 사용자)을 확인해 주세요.');
+      });
+
+      startFrontCamera();
+    };
+
+    // 6. 직접 사번 입력(Enter)
+    barcodeInput.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const code = barcodeInput.value.trim();
+        if (code && !isProcessing) {
+          submitCheckIn(code, '직접입력');
+        }
+      }
+    });
+
+    // 7. 서버 전송
+    function submitCheckIn(code, checkType) {
+      isProcessing = true;
+      barcodeInput.value = '';
+      clearTimeout(resetTimer);
+
+      setCardState('loading', '확인 중입니다...', '잠시만 기다려 주세요.');
+
+      callApi({ action: 'checkin', code: code, type: checkType })
+        .then(function(res) {
+          isProcessing = false;
+
+          if (res.todayCount !== undefined) {
+            todayCountEl.textContent = res.todayCount;
+          }
+
+          if (res.success) {
+            playBeep('success');
+            setCardState('success', '✅ ' + res.message, `체크 시간: ${res.time}`);
+          } else if (res.duplicate) {
+            playBeep('warning');
+            setCardState('warning', '⚠️ ' + res.message, '중복 체크는 기록되지 않습니다.');
+          } else {
+            playBeep('error');
+            setCardState('error', '❌ ' + res.message, '관리자에게 문의해 주세요.');
+          }
+
+          resetTimer = setTimeout(resetScreen, 2500);
+        })
+        .catch(function() {
+          isProcessing = false;
+          playBeep('error');
+          setCardState('error', '❌ 통신 오류가 발생했습니다.', '네트워크 상태를 확인해 주세요.');
+          resetTimer = setTimeout(resetScreen, 3000);
+        });
+    }
+
+    function setCardState(stateClass, title, sub) {
+      statusCard.className = 'main-card ' + stateClass;
+      statusTitle.textContent = title;
+      statusSub.textContent = sub;
+    }
+
+    function resetScreen() {
+      setCardState('', '카메라에 QR / 바코드를 비춰주세요', '사각형 안에 사원증 QR 또는 바코드를 대면 자동 인식됩니다.');
+    }
+
+    // 8. 수동 체크 모달
+    function openManualModal() {
+      document.getElementById('manualModal').style.display = 'flex';
+      const searchInput = document.getElementById('searchInput');
+      searchInput.value = '';
+      renderEmpList(employees);
+      setTimeout(() => searchInput.focus(), 100);
+    }
+
+    function closeManualModal() {
+      document.getElementById('manualModal').style.display = 'none';
+    }
+
+    function filterEmployees() {
+      const keyword = document.getElementById('searchInput').value.trim().toLowerCase();
+      const filtered = employees.filter(emp =>
+        emp.name.toLowerCase().includes(keyword) ||
+        emp.id.toLowerCase().includes(keyword) ||
+        emp.dept.toLowerCase().includes(keyword)
+      );
+      renderEmpList(filtered);
+    }
+
+    function renderEmpList(list) {
+      const listEl = document.getElementById('empList');
+      listEl.innerHTML = '';
+      if (list.length === 0) {
+        listEl.innerHTML = '<div style="text-align:center; color:#9ca3af; padding:1rem;">검색 결과가 없습니다.</div>';
+        return;
+      }
+      list.forEach(emp => {
+        const div = document.createElement('div');
+        div.className = 'emp-item';
+        const left = document.createElement('span');
+        const strong = document.createElement('strong');
+        strong.textContent = emp.name;
+        left.appendChild(strong);
+        left.appendChild(document.createTextNode(' (' + emp.dept + ')'));
+        const right = document.createElement('span');
+        right.style.color = '#9ca3af';
+        right.textContent = emp.id;
+        div.appendChild(left);
+        div.appendChild(right);
+        div.onclick = function() {
+          closeManualModal();
+          submitCheckIn(emp.id, '수동입력');
+        };
+        listEl.appendChild(div);
+      });
+    }
+  </script>
+</body>
+</html>
