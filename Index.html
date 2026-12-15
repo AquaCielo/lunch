@@ -288,15 +288,20 @@
       }
 
       const config = {
-        fps: 10,
-        qrbox: { width: 280, height: 140 },   // 바코드(가로로 긴 형태)에 맞춘 영역
+        fps: 20,
+        qrbox: { width: 300, height: 200 },   // 바코드(가로로 긴 형태)에 맞춘 영역
         aspectRatio: 1.333334,
         formatsToSupport: [
           Html5QrcodeSupportedFormats.QR_CODE,
           Html5QrcodeSupportedFormats.CODE_128,
-          Html5QrcodeSupportedFormats.CODE_39,
-          Html5QrcodeSupportedFormats.EAN_13
-        ]
+        ],
+          experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+  videoConstraints: {
+    facingMode: CAMERA_FACING,
+    width: { ideal: 1280 },
+    height: { ideal: 720 }
+  }
+
       };
 
       html5QrCode.start(
