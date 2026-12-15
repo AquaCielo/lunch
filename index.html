@@ -158,6 +158,7 @@
       cursor: pointer;
     }
     .emp-item:hover { background: #4b5563; }
+    .mirror video { transform: scaleX(-1); }
   </style>
 </head>
 <body>
@@ -209,14 +210,20 @@
 
   <script>
     // ============================================================
-    // ★ 설정: 아래 두 값만 본인 것으로 바꾸세요
+    // ★ 설정
     // ============================================================
-    const API_URL = 'https://script.google.com/macros/s/AKfycby_1yLneUR37EmQ4oeVQQ892V_qpZx8BrvF3L-QLwG8bz0JoGqpHo5JEVNCqzgnIrpf/exec';  // 예: https://script.google.com/macros/s/AKfy.../exec
-    const API_KEY = 'lunchgy3c';                                  // Code.gs의 API_KEY와 동일하게
-    const CAMERA_FACING = 'user';                                  // 'user' = 전면, 'environment' = 후면
+    const API_URL = 'https://script.google.com/macros/s/AKfycby_1yLneUR37EmQ4oeVQQ892V_qpZx8BrvF3L-QLwG8bz0JoGqpHo5JEVNCqzgnIrpf/exec';
+    const API_KEY = 'lunchgy3c';       // Code.gs의 API_KEY와 동일
+    const CAMERA_FACING = 'user';      // 'user' = 전면, 'environment' = 후면
     // ============================================================
 
     let employees = [];
+    let empMap = {};            // 사번 -> {id, name, dept, tickets}
+    let todaySet = new Set();   // 오늘 이미 체크한 사번
+    let monthUsed = {};         // 사번 -> 이번 달 사용 횟수
+    let todayCount = 0;
+    let dataReady = false;
+
     let isProcessing = false;
     let resetTimer = null;
     let html5QrCode = null;
@@ -229,11 +236,20 @@
     const statusSub = document.getElementById('statusSub');
     const todayCountEl = document.getElementById('todayCount');
 
+    if (CAMERA_FACING === 'user') {
+      document.getElementById('reader-wrapper').classList.add('mirror');
+    }
+
     // Apps Script API 호출
     async function callApi(params) {
       const url = API_URL + '?' + new URLSearchParams({ ...params, key: API_KEY });
       const res = await fetch(url, { redirect: 'follow' });
       return await res.json();
+    }
+
+    function setTodayCount(n) {
+      todayCount = n;
+      todayCountEl.textContent = n;
     }
 
     // 1. 실시간 시계
@@ -249,10 +265,13 @@
     setInterval(updateClock, 1000);
     updateClock();
 
-    // 2. 효과음
+    // 2. 효과음 (AudioContext 재사용으로 지연 감소)
+    let audioCtx = null;
     function playBeep(type) {
       try {
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const ctx = audioCtx;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.connect(gain);
@@ -280,6 +299,13 @@
         }
       } catch (e) {}
     }
+    // 첫 터치 때 오디오 활성화
+    document.addEventListener('click', function() {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+      } catch (e) {}
+    }, { once: true });
 
     // 3. 카메라 스캐너 시작
     function startFrontCamera() {
@@ -288,15 +314,21 @@
       }
 
       const config = {
-        fps: 10,
-        qrbox: { width: 280, height: 140 },   // 바코드(가로로 긴 형태)에 맞춘 영역
+        fps: 20,
+        qrbox: { width: 300, height: 200 },
         aspectRatio: 1.333334,
         formatsToSupport: [
           Html5QrcodeSupportedFormats.QR_CODE,
           Html5QrcodeSupportedFormats.CODE_128,
           Html5QrcodeSupportedFormats.CODE_39,
           Html5QrcodeSupportedFormats.EAN_13
-        ]
+        ],
+        experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+        videoConstraints: {
+          facingMode: CAMERA_FACING,
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        }
       };
 
       html5QrCode.start(
@@ -338,21 +370,36 @@
       submitCheckIn(code, '카메라QR');
     }
 
-    // 5. 초기 로드
-    window.onload = function() {
-      callApi({ action: 'init' }).then(function(data) {
+    // 5. 초기 데이터 로드 (명단 + 오늘 체크 + 월 사용량)
+    function loadInitialData() {
+      return callApi({ action: 'init' }).then(function(data) {
         if (data && data.employees) {
-          todayCountEl.textContent = data.todayCount;
           employees = data.employees;
-        } else if (data && data.message) {
-          setCardState('error', '❌ ' + data.message, 'API_KEY 또는 배포 설정을 확인해 주세요.');
+          empMap = {};
+          employees.forEach(function(e) { empMap[e.id] = e; });
+          todaySet = new Set((data.checkedToday || []).map(String));
+          monthUsed = data.monthlyUsed || {};
+          setTodayCount(data.todayCount || 0);
+          dataReady = true;
+        } else if (!dataReady) {
+          const msg = (data && data.message) ? data.message : '응답 오류';
+          setCardState('error', '❌ ' + msg, 'API_KEY 또는 배포 설정을 확인해 주세요.');
         }
       }).catch(function(err) {
         console.error(err);
-        setCardState('error', '❌ 서버 연결 실패', 'API_URL과 배포 설정(액세스: 모든 사용자)을 확인해 주세요.');
+        if (!dataReady) {
+          setCardState('error', '❌ 서버 연결 실패', 'API_URL과 배포 설정(액세스: 모든 사용자)을 확인해 주세요.');
+        }
       });
+    }
 
+    window.onload = function() {
+      loadInitialData();
       startFrontCamera();
+      // 5분마다 최신 데이터로 동기화 (여러 기기 사용, 날짜 변경 대비)
+      setInterval(function() {
+        if (!isProcessing) loadInitialData();
+      }, 5 * 60 * 1000);
     };
 
     // 6. 직접 사번 입력(Enter)
@@ -366,25 +413,105 @@
       }
     });
 
-    // 7. 서버 전송
-    function submitCheckIn(code, checkType) {
+    // 7. 체크 처리: 화면에서 먼저 판정해 즉시 결과 표시 → 서버 저장은 백그라운드
+    function showResult(state, title, sub, beep) {
+      playBeep(beep);
+      setCardState(state, title, sub);
+      resetTimer = setTimeout(resetScreen, 2500);
+      // 연속 오인식 방지용 짧은 대기
       isProcessing = true;
+      setTimeout(function() { isProcessing = false; }, 1200);
+    }
+
+    function submitCheckIn(code, checkType) {
+      if (isProcessing) return;
       barcodeInput.value = '';
       clearTimeout(resetTimer);
 
+      const emp = empMap[code];
+
+      // 명단 미로딩 또는 명단에 없는 코드 → 서버에서 정확한 사유 확인
+      if (!dataReady || !emp) {
+        serverCheckIn(code, checkType);
+        return;
+      }
+
+      // 이미 오늘 체크됨
+      if (todaySet.has(code)) {
+        const remaining = Math.max(0, emp.tickets - (monthUsed[code] || 0));
+        showResult('warning',
+          '⚠️ ' + emp.name + '님은 이미 식수 체크가 완료되었습니다. (남은 식권: ' + remaining + '개)',
+          '중복 체크는 기록되지 않습니다.', 'warning');
+        return;
+      }
+
+      // 식권 소진
+      const used = monthUsed[code] || 0;
+      if (emp.tickets - used <= 0) {
+        showResult('error',
+          '❌ ' + emp.name + '님의 이번 달 식권을 모두 사용했습니다. (구매: ' + emp.tickets + '개)',
+          '관리자에게 문의해 주세요.', 'error');
+        return;
+      }
+
+      // 정상 → 즉시 성공 표시
+      const remainingAfter = emp.tickets - used - 1;
+      todaySet.add(code);
+      monthUsed[code] = used + 1;
+      setTodayCount(todayCount + 1);
+      showResult('success',
+        '✅ ' + emp.name + ' (' + emp.dept + ')님 확인되었습니다! (남은 식권: ' + remainingAfter + '개)',
+        '체크 시간: ' + new Date().toTimeString().split(' ')[0], 'success');
+
+      // 서버 저장 (백그라운드)
+      callApi({ action: 'checkin', code: code, type: checkType })
+        .then(function(res) {
+          if (res.success) {
+            if (res.todayCount !== undefined) setTodayCount(res.todayCount);
+            return;
+          }
+          rollbackLocal(code);
+          clearTimeout(resetTimer);
+          if (res.duplicate) {
+            playBeep('warning');
+            setCardState('warning', '⚠️ ' + res.message, '중복 체크는 기록되지 않습니다.');
+          } else {
+            playBeep('error');
+            setCardState('error', '❌ ' + res.message, '기록되지 않았습니다. 관리자에게 문의해 주세요.');
+          }
+          resetTimer = setTimeout(resetScreen, 4000);
+        })
+        .catch(function() {
+          rollbackLocal(code);
+          clearTimeout(resetTimer);
+          playBeep('error');
+          setCardState('error', '❌ 저장 실패: ' + emp.name + '님', '기록되지 않았습니다. 네트워크 확인 후 다시 스캔해 주세요.');
+          resetTimer = setTimeout(resetScreen, 4000);
+        });
+    }
+
+    // 서버 저장 실패 시 화면 데이터 되돌리기
+    function rollbackLocal(code) {
+      todaySet.delete(code);
+      monthUsed[code] = Math.max(0, (monthUsed[code] || 1) - 1);
+      setTodayCount(Math.max(0, todayCount - 1));
+    }
+
+    // 서버 응답을 기다리는 기존 방식 (명단에 없는 코드, 로딩 전)
+    function serverCheckIn(code, checkType) {
+      isProcessing = true;
       setCardState('loading', '확인 중입니다...', '잠시만 기다려 주세요.');
 
       callApi({ action: 'checkin', code: code, type: checkType })
         .then(function(res) {
           isProcessing = false;
-
-          if (res.todayCount !== undefined) {
-            todayCountEl.textContent = res.todayCount;
-          }
+          if (res.todayCount !== undefined) setTodayCount(res.todayCount);
 
           if (res.success) {
+            todaySet.add(code);
+            monthUsed[code] = (monthUsed[code] || 0) + 1;
             playBeep('success');
-            setCardState('success', '✅ ' + res.message, `체크 시간: ${res.time}`);
+            setCardState('success', '✅ ' + res.message, '체크 시간: ' + res.time);
           } else if (res.duplicate) {
             playBeep('warning');
             setCardState('warning', '⚠️ ' + res.message, '중복 체크는 기록되지 않습니다.');
@@ -392,7 +519,6 @@
             playBeep('error');
             setCardState('error', '❌ ' + res.message, '관리자에게 문의해 주세요.');
           }
-
           resetTimer = setTimeout(resetScreen, 2500);
         })
         .catch(function() {
