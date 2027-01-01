@@ -286,7 +286,7 @@
 
   <script>
     // ★ 배포한 Google Apps Script 웹 앱 URL과 API_KEY를 확인하세요.
-    const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/여기에_웹앱_URL_붙여넣기/exec';
+    const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycby_1yLneUR37EmQ4oeVQQ892V_qpZx8BrvF3L-QLwG8bz0JoGqpHo5JEVNCqzgnIrpf/exec';
     const API_KEY = 'lunchgy3c';
 
     let employees = [];
@@ -424,12 +424,13 @@
         nfcText.textContent = 'NFC 대기 중 (뒷면에 카드 태그)';
         nfcDot.style.background = '#10b981';
 
-        ndef.onreading = (event) => {
-          const uid = event.serialNumber ? String(event.serialNumber).trim() : '';
-          if (uid) {
-            handleDetectedCode(uid, 'NFC카드');
-          }
-        };
+      ndef.onreading = (event) => {
+        const uid = event.serialNumber ? String(event.serialNumber).trim() : '';
+        nfcText.textContent = '읽힌 UID: ' + (uid || '빈 값');
+        if (uid) {
+        handleDetectedCode(uid, 'NFC카드');
+        }
+      };
 
         ndef.onreadingerror = () => {
           nfcText.textContent = '인식 실패 - 다시 태그하세요';
