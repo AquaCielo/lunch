@@ -2,9 +2,8 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>점심 식수 체크 (카메라 스캔)</title>
-  <!-- QR/바코드 카메라 인식 라이브러리 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>점심 식수 체크 키오스크 (QR + NFC)</title>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; }
@@ -54,14 +53,12 @@
       text-align: center;
       padding: 1.5rem;
       transition: all 0.25s ease;
-      overflow-y: auto;
     }
     .main-card.success { background: #064e3b; border-color: #10b981; }
     .main-card.warning { background: #78350f; border-color: #f59e0b; }
     .main-card.error   { background: #7f1d1d; border-color: #ef4444; }
     .main-card.loading { background: #1e3a8a; border-color: #3b82f6; }
 
-    /* 카메라 뷰파인더 영역 */
     #reader-wrapper {
       width: 100%;
       max-width: 340px;
@@ -75,14 +72,18 @@
     #reader__dashboard_section_csr span,
     #reader__dashboard_section_swaplink { display: none !important; }
 
-    .status-title { font-size: 2rem; font-weight: 700; margin-bottom: 0.5rem; word-break: keep-all; }
-    .status-sub { font-size: 1.2rem; color: #d1d5db; }
+    .status-title { font-size: 1.9rem; font-weight: 700; margin-bottom: 0.4rem; word-break: keep-all; }
+    .status-sub { font-size: 1.15rem; color: #d1d5db; }
 
-    .input-area { margin-top: 1rem; width: 100%; max-width: 340px; }
+    .input-area {
+      margin-top: 1rem;
+      width: 100%;
+      max-width: 340px;
+    }
     #barcodeInput {
       width: 100%;
       padding: 0.7rem 1rem;
-      font-size: 1.1rem;
+      font-size: 1.05rem;
       text-align: center;
       border-radius: 10px;
       border: 1px solid #4b5563;
@@ -97,17 +98,26 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-wrap: wrap;
       gap: 10px;
     }
-    .focus-indicator { font-size: 0.95rem; color: #9ca3af; display: flex; align-items: center; gap: 8px; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; background: #10b981; display: inline-block; }
-    .btn-group { display: flex; gap: 10px; }
+    .status-badges {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.9rem;
+      color: #9ca3af;
+    }
+    .focus-indicator { display: flex; align-items: center; gap: 8px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #6b7280; display: inline-block; }
+
+    .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
     .btn-action {
       background: #374151;
       color: #f9fafb;
       border: none;
-      padding: 0.85rem 1.4rem;
-      font-size: 1rem;
+      padding: 0.8rem 1.2rem;
+      font-size: 0.95rem;
       font-weight: 600;
       border-radius: 10px;
       cursor: pointer;
@@ -115,8 +125,9 @@
     .btn-action:hover { background: #4b5563; }
     .btn-cam { background: #2563eb; }
     .btn-cam:hover { background: #1d4ed8; }
+    .btn-nfc { background: #059669; }
+    .btn-nfc:hover { background: #047857; }
 
-    /* 수동 체크 모달 */
     .modal-backdrop {
       display: none;
       position: fixed;
@@ -178,19 +189,25 @@
       <div id="reader"></div>
     </div>
 
-    <div class="status-title" id="statusTitle">카메라에 QR / 바코드를 비춰주세요</div>
-    <div class="status-sub" id="statusSub">사각형 안에 사원증 QR 또는 바코드를 대면 자동 인식됩니다.</div>
+    <div class="status-title" id="statusTitle">QR 스캔 또는 캡스 카드 태그</div>
+    <div class="status-sub" id="statusSub">카메라에 QR을 비추거나 기기 뒷면에 출입카드를 대주세요.</div>
 
     <div class="input-area">
-      <input type="text" id="barcodeInput" placeholder="사번 직접 입력 후 Enter" autocomplete="off">
+      <input type="text" id="barcodeInput" placeholder="사번 또는 카드 UID 직접 입력" autocomplete="off">
     </div>
   </div>
 
   <div class="footer">
-    <div class="focus-indicator">
-      <span class="dot" id="camDot"></span> <span id="camStatusText">카메라 스캔 준비 중</span>
+    <div class="status-badges">
+      <div class="focus-indicator">
+        <span class="dot" id="camDot"></span> <span id="camStatusText">전면 카메라 대기 중</span>
+      </div>
+      <div class="focus-indicator">
+        <span class="dot" id="nfcDot"></span> <span id="nfcStatusText">NFC 대기 중 ('NFC 켜기' 버튼을 눌러주세요)</span>
+      </div>
     </div>
     <div class="btn-group">
+      <button class="btn-action btn-nfc" id="btnNfc" onclick="startNfcScan()">NFC 켜기</button>
       <button class="btn-action btn-cam" onclick="restartCamera()">카메라 재시작</button>
       <button class="btn-action" onclick="openManualModal()">수동 체크</button>
     </div>
@@ -208,18 +225,16 @@
   </div>
 
   <script>
-    // ============================================================
-    // ★ 설정: 아래 두 값만 본인 것으로 바꾸세요
-    // ============================================================
-    const API_URL = 'https://script.google.com/macros/s/AKfycby_1yLneUR37EmQ4oeVQQ892V_qpZx8BrvF3L-QLwG8bz0JoGqpHo5JEVNCqzgnIrpf/exec';  // 예: https://script.google.com/macros/s/AKfy.../exec
-    const API_KEY = 'lunchgy3c';                                  // Code.gs의 API_KEY와 동일하게
-    const CAMERA_FACING = 'user';                                  // 'user' = 전면, 'environment' = 후면
-    // ============================================================
+    // ★ 배포한 Google Apps Script 웹 앱 URL을 아래에 붙여넣으세요.
+    const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/여기에_웹앱_URL_붙여넣기/exec';
 
     let employees = [];
     let isProcessing = false;
     let resetTimer = null;
     let html5QrCode = null;
+    let nfcAbortController = null;
+    let isNfcRunning = false;
+
     let lastScannedCode = '';
     let lastScanTime = 0;
 
@@ -228,13 +243,6 @@
     const statusTitle = document.getElementById('statusTitle');
     const statusSub = document.getElementById('statusSub');
     const todayCountEl = document.getElementById('todayCount');
-
-    // Apps Script API 호출
-    async function callApi(params) {
-      const url = API_URL + '?' + new URLSearchParams({ ...params, key: API_KEY });
-      const res = await fetch(url, { redirect: 'follow' });
-      return await res.json();
-    }
 
     // 1. 실시간 시계
     function updateClock() {
@@ -281,41 +289,42 @@
       } catch (e) {}
     }
 
-    // 3. 카메라 스캐너 시작
+    // 3. 고속 전면 카메라 스캐너 시작
     function startFrontCamera() {
       if (!html5QrCode) {
-        html5QrCode = new Html5Qrcode("reader");
+        html5QrCode = new Html5Qrcode("reader", {
+          formatsToSupport: [
+            Html5QrcodeSupportedFormats.QR_CODE,
+            Html5QrcodeSupportedFormats.CODE_128
+          ],
+          experimentalFeatures: {
+            useBarCodeDetectorIfSupported: true
+          },
+          verbose: false
+        });
       }
 
       const config = {
-        fps: 20,
-        qrbox: { width: 300, height: 200 },   // 바코드(가로로 긴 형태)에 맞춘 영역
-        aspectRatio: 1.333334,
-        formatsToSupport: [
-          Html5QrcodeSupportedFormats.QR_CODE,
-          Html5QrcodeSupportedFormats.CODE_128,
-        ],
-          experimentalFeatures: { useBarCodeDetectorIfSupported: true },
-  videoConstraints: {
-    facingMode: CAMERA_FACING,
-    width: { ideal: 1280 },
-    height: { ideal: 720 }
-  }
-
+        fps: 25,
+        qrbox: { width: 250, height: 250 },
+        videoConstraints: {
+          facingMode: "user",
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        }
       };
 
       html5QrCode.start(
-        { facingMode: CAMERA_FACING },
+        { facingMode: "user" },
         config,
-        onScanSuccess,
+        onQrScanSuccess,
         () => {}
       ).then(() => {
-        document.getElementById('camStatusText').textContent = '카메라 스캔 작동 중';
+        document.getElementById('camStatusText').textContent = '전면 카메라 고속 스캔 작동 중';
         document.getElementById('camDot').style.background = '#10b981';
       }).catch(err => {
-        document.getElementById('camStatusText').textContent = '카메라 권한을 허용해 주세요';
+        document.getElementById('camStatusText').textContent = '카메라 권한 오류: ' + err;
         document.getElementById('camDot').style.background = '#ef4444';
-        console.error(err);
       });
     }
 
@@ -327,40 +336,95 @@
       }
     }
 
-    // 4. 카메라 인식 콜백
-    function onScanSuccess(decodedText) {
+    // 4. Web NFC 스캔 시작 (안드로이드 Chrome 전용)
+    async function startNfcScan() {
+      const nfcText = document.getElementById('nfcStatusText');
+      const nfcDot = document.getElementById('nfcDot');
+      const btnNfc = document.getElementById('btnNfc');
+
+      if (!('NDEFReader' in window)) {
+        nfcText.textContent = 'NFC 미지원 브라우저 (안드로이드 Chrome만 지원)';
+        nfcDot.style.background = '#f59e0b';
+        return;
+      }
+
+      if (isNfcRunning) {
+        nfcText.textContent = 'NFC 태그 대기 중 (이미 활성화됨)';
+        return;
+      }
+
+      try {
+        nfcAbortController = new AbortController();
+        const ndef = new NDEFReader();
+        await ndef.scan({ signal: nfcAbortController.signal });
+
+        isNfcRunning = true;
+        btnNfc.textContent = 'NFC 작동 중';
+        nfcText.textContent = 'NFC 카드 대기 중 (뒷면에 캡스 카드를 태그하세요)';
+        nfcDot.style.background = '#10b981';
+
+        ndef.onreading = (event) => {
+          const uid = event.serialNumber ? String(event.serialNumber).trim() : '';
+          if (uid) {
+            handleDetectedCode(uid, 'NFC카드');
+          }
+        };
+
+        ndef.onreadingerror = () => {
+          nfcText.textContent = '카드 읽기 실패 - 다시 천천히 태그해 주세요';
+          nfcDot.style.background = '#f59e0b';
+        };
+      } catch (error) {
+        isNfcRunning = false;
+        nfcText.textContent = 'NFC 권한 오류 또는 꺼짐: ' + error.message;
+        nfcDot.style.background = '#ef4444';
+      }
+    }
+
+    // 5. QR/NFC 공통 중복 호출 방지 필터
+    function onQrScanSuccess(decodedText) {
+      handleDetectedCode(decodedText, '카메라QR');
+    }
+
+    function handleDetectedCode(rawCode, checkType) {
       const now = Date.now();
-      const code = String(decodedText).trim();
+      const code = String(rawCode).trim();
       if (!code || isProcessing) return;
 
-      // 같은 코드를 3.5초 이내 연속 인식하는 것 방지
+      // 동일 코드가 3.5초 이내에 연속으로 들어오는 현상 방지
       if (code === lastScannedCode && (now - lastScanTime) < 3500) {
         return;
       }
 
       lastScannedCode = code;
       lastScanTime = now;
-      submitCheckIn(code, '카메라QR');
+      submitCheckIn(code, checkType);
     }
 
-    // 5. 초기 로드
-    window.onload = function() {
-      callApi({ action: 'init' }).then(function(data) {
-        if (data && data.employees) {
-          todayCountEl.textContent = data.todayCount;
-          employees = data.employees;
-        } else if (data && data.message) {
-          setCardState('error', '❌ ' + data.message, 'API_KEY 또는 배포 설정을 확인해 주세요.');
-        }
-      }).catch(function(err) {
-        console.error(err);
-        setCardState('error', '❌ 서버 연결 실패', 'API_URL과 배포 설정(액세스: 모든 사용자)을 확인해 주세요.');
-      });
+    // 6. 초기 데이터 로드
+    async function loadInitialData() {
+      try {
+        const res = await fetch(GAS_WEB_APP_URL);
+        const data = await res.json();
+        todayCountEl.textContent = data.todayCount || 0;
+        employees = data.employees || [];
+      } catch (err) {
+        console.error('초기 데이터 로드 실패:', err);
+      }
+    }
 
+    window.onload = function() {
+      loadInitialData();
       startFrontCamera();
+
+      // Web NFC는 브라우저 보안상 버튼 터치가 필요하므로 미지원 여부만 먼저 표시
+      if (!('NDEFReader' in window)) {
+        document.getElementById('nfcStatusText').textContent = 'NFC 미지원 기기 (QR 스캔 사용 가능)';
+        document.getElementById('nfcDot').style.background = '#6b7280';
+      }
     };
 
-    // 6. 직접 사번 입력(Enter)
+    // 7. 직접 사번 / 카드 UID 입력(Enter)
     barcodeInput.addEventListener('keydown', function(e) {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -371,41 +435,48 @@
       }
     });
 
-    // 7. 서버 전송
-    function submitCheckIn(code, checkType) {
+    // 8. 서버 전송 (Apps Script POST 호출)
+    async function submitCheckIn(code, checkType) {
       isProcessing = true;
       barcodeInput.value = '';
       clearTimeout(resetTimer);
 
-      setCardState('loading', '확인 중입니다...', '잠시만 기다려 주세요.');
+      setCardState('loading', '확인 중입니다...', `인식 방식: ${checkType} (${code})`);
 
-      callApi({ action: 'checkin', code: code, type: checkType })
-        .then(function(res) {
-          isProcessing = false;
-
-          if (res.todayCount !== undefined) {
-            todayCountEl.textContent = res.todayCount;
-          }
-
-          if (res.success) {
-            playBeep('success');
-            setCardState('success', '✅ ' + res.message, `체크 시간: ${res.time}`);
-          } else if (res.duplicate) {
-            playBeep('warning');
-            setCardState('warning', '⚠️ ' + res.message, '중복 체크는 기록되지 않습니다.');
-          } else {
-            playBeep('error');
-            setCardState('error', '❌ ' + res.message, '관리자에게 문의해 주세요.');
-          }
-
-          resetTimer = setTimeout(resetScreen, 2500);
-        })
-        .catch(function() {
-          isProcessing = false;
-          playBeep('error');
-          setCardState('error', '❌ 통신 오류가 발생했습니다.', '네트워크 상태를 확인해 주세요.');
-          resetTimer = setTimeout(resetScreen, 3000);
+      try {
+        const response = await fetch(GAS_WEB_APP_URL, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'text/plain;charset=utf-8'
+          },
+          body: JSON.stringify({ code: code, checkType: checkType })
         });
+
+        const res = await response.json();
+        isProcessing = false;
+
+        if (res.todayCount !== undefined) {
+          todayCountEl.textContent = res.todayCount;
+        }
+
+        if (res.success) {
+          playBeep('success');
+          setCardState('success', '✅ ' + res.message, `체크 시간: ${res.time}`);
+        } else if (res.duplicate) {
+          playBeep('warning');
+          setCardState('warning', '⚠️ ' + res.message, '중복 체크는 기록되지 않습니다.');
+        } else {
+          playBeep('error');
+          setCardState('error', '❌ ' + res.message, '관리자에게 문의해 주세요.');
+        }
+
+        resetTimer = setTimeout(resetScreen, 2500);
+      } catch (err) {
+        isProcessing = false;
+        playBeep('error');
+        setCardState('error', '❌ 통신 오류가 발생했습니다.', '인터넷 연결 또는 웹 앱 URL을 확인해 주세요.');
+        resetTimer = setTimeout(resetScreen, 3000);
+      }
     }
 
     function setCardState(stateClass, title, sub) {
@@ -415,10 +486,10 @@
     }
 
     function resetScreen() {
-      setCardState('', '카메라에 QR / 바코드를 비춰주세요', '사각형 안에 사원증 QR 또는 바코드를 대면 자동 인식됩니다.');
+      setCardState('', 'QR 스캔 또는 캡스 카드 태그', '카메라에 QR을 비추거나 기기 뒷면에 출입카드를 대주세요.');
     }
 
-    // 8. 수동 체크 모달
+    // 9. 수동 체크 모달
     function openManualModal() {
       document.getElementById('manualModal').style.display = 'flex';
       const searchInput = document.getElementById('searchInput');
@@ -451,16 +522,7 @@
       list.forEach(emp => {
         const div = document.createElement('div');
         div.className = 'emp-item';
-        const left = document.createElement('span');
-        const strong = document.createElement('strong');
-        strong.textContent = emp.name;
-        left.appendChild(strong);
-        left.appendChild(document.createTextNode(' (' + emp.dept + ')'));
-        const right = document.createElement('span');
-        right.style.color = '#9ca3af';
-        right.textContent = emp.id;
-        div.appendChild(left);
-        div.appendChild(right);
+        div.innerHTML = `<span><strong>${emp.name}</strong> (${emp.dept})</span><span style="color:#9ca3af;">${emp.id}</span>`;
         div.onclick = function() {
           closeManualModal();
           submitCheckIn(emp.id, '수동입력');
