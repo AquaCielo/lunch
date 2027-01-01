@@ -10,7 +10,7 @@
 
     html, body {
       width: 100%;
-      height: 100dvh; /* 모바일 주소창 높이를 제외한 실제 보이는 화면 높이 */
+      height: 100dvh;
       overflow: hidden;
       background-color: #111827;
       color: #f9fafb;
@@ -41,17 +41,17 @@
     }
     .clock-box .date { font-size: clamp(0.75rem, 1.8vw, 1rem); color: #9ca3af; margin-bottom: 0.15rem; }
     .clock-box .time { font-size: clamp(1.25rem, 4vw, 2rem); font-weight: 700; color: #ffffff; letter-spacing: 0.5px; line-height: 1.1; }
-    .count-box { text-align: right; }
+    .count-box { text-align: right; cursor: pointer; }
     .count-box .label { font-size: clamp(0.75rem, 1.8vw, 0.95rem); color: #9ca3af; }
     .count-box .number { font-size: clamp(1.6rem, 4.5vw, 2.4rem); font-weight: 800; color: #34d399; line-height: 1.05; }
     .count-box .unit { font-size: clamp(0.85rem, 2vw, 1.1rem); color: #d1d5db; }
 
-    /* 중앙 메인 카드 (남은 높이에 맞춰 자동 조절) */
+    /* 중앙 메인 카드 */
     .main-card {
       width: 100%;
       max-width: 960px;
       flex: 1 1 auto;
-      min-height: 0; /* flex 자식이 부모 높이를 넘치지 않게 방지 */
+      min-height: 0;
       background: #1f2937;
       border-radius: 18px;
       border: 3px solid #374151;
@@ -62,14 +62,14 @@
       text-align: center;
       padding: clamp(0.6rem, 1.5vh, 1.2rem);
       gap: clamp(0.4rem, 1.2vh, 0.75rem);
-      transition: background-color 0.25s ease, border-color 0.25s ease;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
     }
     .main-card.success { background: #064e3b; border-color: #10b981; }
     .main-card.warning { background: #78350f; border-color: #f59e0b; }
     .main-card.error   { background: #7f1d1d; border-color: #ef4444; }
     .main-card.loading { background: #1e3a8a; border-color: #3b82f6; }
 
-    /* 정사각형 카메라 영역 (화면 높이·너비 중 작은 값 기준으로 자동 축소) */
+    /* 정사각형 카메라 영역 */
     #reader-wrapper {
       width: min(56vw, 34dvh, 260px);
       height: min(56vw, 34dvh, 260px);
@@ -146,12 +146,12 @@
     .dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; display: inline-block; flex-shrink: 0; }
 
     .btn-group {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      display: flex;
       gap: 0.5rem;
       width: 100%;
     }
     .btn-action {
+      flex: 1;
       background: #374151;
       color: #f9fafb;
       border: none;
@@ -166,7 +166,6 @@
     .btn-cam { background: #2563eb; }
     .btn-nfc { background: #059669; }
 
-    /* 태블릿/PC 넓은 화면에서는 하단 상태와 버튼을 한 줄로 배치 */
     @media (min-width: 720px) {
       .footer {
         flex-direction: row;
@@ -179,9 +178,9 @@
       }
       .btn-group {
         width: auto;
-        display: flex;
       }
       .btn-action {
+        flex: none;
         padding: 0.75rem 1.2rem;
       }
     }
@@ -238,7 +237,7 @@
       <div class="date" id="dateText">----년 --월 --일</div>
       <div class="time" id="timeText">00:00:00</div>
     </div>
-    <div class="count-box">
+    <div class="count-box" onclick="syncServerData(false)" title="터치하면 수동 동기화">
       <div class="label">오늘 점심 식수</div>
       <div><span class="number" id="todayCount">0</span> <span class="unit">명</span></div>
     </div>
@@ -285,12 +284,18 @@
   </div>
 
   <script>
-    // ★ 배포한 Google Apps Script 웹 앱 URL과 API_KEY를 확인하세요.
+    // ★ 실제 배포한 Google Apps Script 웹 앱 URL(/exec)로 교체하세요.
     const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycby_1yLneUR37EmQ4oeVQQ892V_qpZx8BrvF3L-QLwG8bz0JoGqpHo5JEVNCqzgnIrpf/exec';
     const API_KEY = 'lunchgy3c';
 
+    // 로컬 캐시 및 동기화 상태 변수
     let employees = [];
-    let isProcessing = false;
+    let checkedTodaySet = new Set();
+    let monthlyUsedMap = {};
+    let pendingSyncCount = 0;
+    let isSyncing = false;
+    let currentLoadedDate = new Date().toLocaleDateString('sv-SE');
+
     let resetTimer = null;
     let html5QrCode = null;
     let nfcAbortController = null;
@@ -350,7 +355,7 @@
       } catch (e) {}
     }
 
-    // 3. 고속 전면 카메라 스캐너 시작
+    // 3. 전면 카메라 스캐너 (구형 기기/LG V40 호환 옵션)
     function startFrontCamera() {
       if (!html5QrCode) {
         html5QrCode = new Html5Qrcode("reader", {
@@ -358,21 +363,13 @@
             Html5QrcodeSupportedFormats.QR_CODE,
             Html5QrcodeSupportedFormats.CODE_128
           ],
-          experimentalFeatures: {
-            useBarCodeDetectorIfSupported: true
-          },
           verbose: false
         });
       }
 
       const config = {
-        fps: 25,
-        qrbox: { width: 180, height: 180 },
-        videoConstraints: {
-          facingMode: "user",
-          width: { ideal: 1280 },
-          height: { ideal: 720 }
-        }
+        fps: 15,
+        qrbox: { width: 180, height: 180 }
       };
 
       html5QrCode.start(
@@ -397,7 +394,7 @@
       }
     }
 
-    // 4. Web NFC 스캔 시작 (안드로이드 Chrome 전용)
+    // 4. Web NFC 스캔 (일반 안드로이드 Chrome 접속 시 사용)
     async function startNfcScan() {
       const nfcText = document.getElementById('nfcStatusText');
       const nfcDot = document.getElementById('nfcDot');
@@ -424,13 +421,12 @@
         nfcText.textContent = 'NFC 대기 중 (뒷면에 카드 태그)';
         nfcDot.style.background = '#10b981';
 
-      ndef.onreading = (event) => {
-        const uid = event.serialNumber ? String(event.serialNumber).trim() : '';
-        nfcText.textContent = '읽힌 UID: ' + (uid || '빈 값');
-        if (uid) {
-        handleDetectedCode(uid, 'NFC카드');
-        }
-      };
+        ndef.onreading = (event) => {
+          const uid = event.serialNumber ? String(event.serialNumber).trim() : '';
+          if (uid) {
+            handleDetectedCode(uid, 'NFC카드');
+          }
+        };
 
         ndef.onreadingerror = () => {
           nfcText.textContent = '인식 실패 - 다시 태그하세요';
@@ -451,7 +447,7 @@
     function handleDetectedCode(rawCode, checkType) {
       const now = Date.now();
       const code = String(rawCode).trim();
-      if (!code || isProcessing) return;
+      if (!code) return;
 
       if (code === lastScannedCode && (now - lastScanTime) < 3500) {
         return;
@@ -462,24 +458,49 @@
       submitCheckIn(code, checkType);
     }
 
-    // 6. 초기 데이터 로드 (Code.gs GET 방식)
-    async function loadInitialData() {
+    // 6. 서버 데이터 동기화 (초기 로드 + 5분 자동 동기화 + 자정 초기화)
+    async function syncServerData(isAuto = false) {
+      if (isSyncing || pendingSyncCount > 0) return;
+
+      isSyncing = true;
       try {
-        const url = `${GAS_WEB_APP_URL}?key=${encodeURIComponent(API_KEY)}&action=init`;
+        const url = `${GAS_WEB_APP_URL}?key=${encodeURIComponent(API_KEY)}&action=init&_t=${Date.now()}`;
         const res = await fetch(url);
         const data = await res.json();
-        todayCountEl.textContent = data.todayCount || 0;
+
+        if (pendingSyncCount > 0) return;
+
         employees = data.employees || [];
+        checkedTodaySet = new Set(data.checkedToday || []);
+        monthlyUsedMap = data.monthlyUsed || {};
+        todayCountEl.textContent = data.todayCount || 0;
+        currentLoadedDate = new Date().toLocaleDateString('sv-SE');
       } catch (err) {
-        console.error('초기 데이터 로드 실패:', err);
+        console.error('데이터 동기화 실패:', err);
+      } finally {
+        isSyncing = false;
       }
     }
+
+    async function loadInitialData() {
+      await syncServerData(false);
+    }
+
+    // 5분마다 자동 동기화
+    setInterval(() => {
+      syncServerData(true);
+    }, 5 * 60 * 1000);
 
     window.onload = function() {
       loadInitialData();
       startFrontCamera();
 
-      if (!('NDEFReader' in window)) {
+      // 안드로이드 APK WebView 환경이면 네이티브 NFC가 자동 작동하므로 웹 NFC 버튼 숨김
+      if (/; wv\)/i.test(navigator.userAgent)) {
+        document.getElementById('btnNfc').style.display = 'none';
+        document.getElementById('nfcStatusText').textContent = '앱 내장 NFC 자동 대기 중';
+        document.getElementById('nfcDot').style.background = '#10b981';
+      } else if (!('NDEFReader' in window)) {
         document.getElementById('nfcStatusText').textContent = 'NFC 미지원 (QR 스캔 사용)';
         document.getElementById('nfcDot').style.background = '#6b7280';
       }
@@ -490,48 +511,92 @@
       if (e.key === 'Enter') {
         e.preventDefault();
         const code = barcodeInput.value.trim();
-        if (code && !isProcessing) {
+        if (code) {
           submitCheckIn(code, '직접입력');
         }
       }
     });
 
-    // 8. 서버 전송 (Code.gs GET 방식)
+    // 8. 즉시 판정 + 백그라운드 서버 저장
+    function normalizeUidLocal(val) {
+      return String(val || '').replace(/[:\-\s]/g, '').toLowerCase();
+    }
+
     async function submitCheckIn(code, checkType) {
-      isProcessing = true;
       barcodeInput.value = '';
       clearTimeout(resetTimer);
 
-      setCardState('loading', '확인 중입니다...', `${checkType}: ${code}`);
+      const inputUid = normalizeUidLocal(code);
+      const emp = employees.find(e =>
+        String(e.id) === String(code).trim() ||
+        (e.cardUid && e.cardUid === inputUid)
+      );
 
-      try {
-        const url = `${GAS_WEB_APP_URL}?key=${encodeURIComponent(API_KEY)}&action=checkin&code=${encodeURIComponent(code)}&type=${encodeURIComponent(checkType)}`;
-        const response = await fetch(url);
-        const res = await response.json();
-        isProcessing = false;
-
-        if (res.todayCount !== undefined) {
-          todayCountEl.textContent = res.todayCount;
-        }
-
-        if (res.success) {
-          playBeep('success');
-          setCardState('success', '✅ ' + res.message, `체크 시간: ${res.time}`);
-        } else if (res.duplicate) {
-          playBeep('warning');
-          setCardState('warning', '⚠️ ' + res.message, '중복 체크는 기록되지 않습니다.');
-        } else {
-          playBeep('error');
-          setCardState('error', '❌ ' + res.message, '관리자에게 문의해 주세요.');
-        }
-
-        resetTimer = setTimeout(resetScreen, 2500);
-      } catch (err) {
-        isProcessing = false;
+      // 1) 미등록 카드/사번
+      if (!emp) {
         playBeep('error');
-        setCardState('error', '❌ 통신 오류가 발생했습니다.', '인터넷 연결 또는 웹 앱 URL을 확인해 주세요.');
-        resetTimer = setTimeout(resetScreen, 3000);
+        setCardState('error', `❌ 미등록 바코드/카드입니다. (${code})`, '관리자에게 문의해 주세요.');
+        resetTimer = setTimeout(resetScreen, 2000);
+        return;
       }
+
+      // 2) 오늘 이미 체크됨
+      if (checkedTodaySet.has(emp.id)) {
+        const used = monthlyUsedMap[emp.id] || 0;
+        const rem = Math.max(0, (emp.tickets || 0) - used);
+        playBeep('warning');
+        setCardState('warning', `⚠️ ${emp.name}님은 이미 식수 체크가 완료되었습니다.`, `남은 식권: ${rem}개`);
+        resetTimer = setTimeout(resetScreen, 2000);
+        return;
+      }
+
+      // 3) 식권 소진
+      const usedBefore = monthlyUsedMap[emp.id] || 0;
+      const remainingAfter = (emp.tickets || 0) - usedBefore - 1;
+      if (remainingAfter < 0) {
+        playBeep('error');
+        setCardState('error', `❌ ${emp.name}님의 이번 달 식권을 모두 사용했습니다.`, `구매: ${emp.tickets || 0}개`);
+        resetTimer = setTimeout(resetScreen, 2000);
+        return;
+      }
+
+      // 4) 정상 체크: 즉시 화면/소리/인원수 반영
+      checkedTodaySet.add(emp.id);
+      monthlyUsedMap[emp.id] = usedBefore + 1;
+      const currentCount = parseInt(todayCountEl.textContent || '0', 10) + 1;
+      todayCountEl.textContent = currentCount;
+
+      const nowTime = new Date().toTimeString().split(' ')[0];
+      playBeep('success');
+      setCardState('success', `✅ ${emp.name} (${emp.dept})님 확인되었습니다!`, `남은 식권: ${remainingAfter}개 · ${nowTime}`);
+      resetTimer = setTimeout(resetScreen, 1800);
+
+      // 5) 실제 구글 시트 저장은 백그라운드에서 비동기 처리
+      pendingSyncCount++;
+      const url = `${GAS_WEB_APP_URL}?key=${encodeURIComponent(API_KEY)}&action=checkin&code=${encodeURIComponent(code)}&type=${encodeURIComponent(checkType)}`;
+      fetch(url)
+        .then(res => res.json())
+        .then(res => {
+          if (res.todayCount !== undefined && pendingSyncCount <= 1) {
+            todayCountEl.textContent = res.todayCount;
+          }
+          if (!res.success && !res.duplicate) {
+            checkedTodaySet.delete(emp.id);
+            monthlyUsedMap[emp.id] = usedBefore;
+            playBeep('error');
+            setCardState('error', '❌ ' + res.message, '관리자에게 문의해 주세요.');
+            resetTimer = setTimeout(resetScreen, 2500);
+          }
+        })
+        .catch(() => {
+          checkedTodaySet.delete(emp.id);
+          monthlyUsedMap[emp.id] = usedBefore;
+          setCardState('error', '❌ 서버 저장 통신 오류', '인터넷 연결을 확인해 주세요.');
+          resetTimer = setTimeout(resetScreen, 2500);
+        })
+        .finally(() => {
+          pendingSyncCount = Math.max(0, pendingSyncCount - 1);
+        });
     }
 
     function setCardState(stateClass, title, sub) {
