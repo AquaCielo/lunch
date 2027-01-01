@@ -2,88 +2,120 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>점심 식수 체크 키오스크 (QR + NFC)</title>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; }
-    body {
+
+    html, body {
+      width: 100%;
+      height: 100dvh; /* 모바일 주소창 높이를 제외한 실제 보이는 화면 높이 */
+      overflow: hidden;
       background-color: #111827;
       color: #f9fafb;
-      height: 100vh;
+      user-select: none;
+    }
+
+    body {
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       align-items: center;
-      padding: 1.5rem;
-      overflow: hidden;
-      user-select: none;
+      padding: clamp(0.5rem, 1.8vh, 1rem) clamp(0.6rem, 2vw, 1.2rem);
+      gap: clamp(0.4rem, 1.2vh, 0.8rem);
     }
 
+    /* 상단 시계 / 오늘 식수 인원 */
     .header {
       width: 100%;
       max-width: 960px;
+      flex-shrink: 0;
       display: flex;
       justify-content: space-between;
       align-items: center;
       background: #1f2937;
-      padding: 1.2rem 1.8rem;
-      border-radius: 16px;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+      padding: clamp(0.6rem, 1.5vh, 1rem) clamp(0.9rem, 2.5vw, 1.5rem);
+      border-radius: 14px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.3);
     }
-    .clock-box .date { font-size: 1.1rem; color: #9ca3af; margin-bottom: 0.2rem; }
-    .clock-box .time { font-size: 2.2rem; font-weight: 700; color: #ffffff; letter-spacing: 1px; }
+    .clock-box .date { font-size: clamp(0.75rem, 1.8vw, 1rem); color: #9ca3af; margin-bottom: 0.15rem; }
+    .clock-box .time { font-size: clamp(1.25rem, 4vw, 2rem); font-weight: 700; color: #ffffff; letter-spacing: 0.5px; line-height: 1.1; }
     .count-box { text-align: right; }
-    .count-box .label { font-size: 1rem; color: #9ca3af; }
-    .count-box .number { font-size: 2.8rem; font-weight: 800; color: #34d399; }
-    .count-box .unit { font-size: 1.2rem; color: #d1d5db; }
+    .count-box .label { font-size: clamp(0.75rem, 1.8vw, 0.95rem); color: #9ca3af; }
+    .count-box .number { font-size: clamp(1.6rem, 4.5vw, 2.4rem); font-weight: 800; color: #34d399; line-height: 1.05; }
+    .count-box .unit { font-size: clamp(0.85rem, 2vw, 1.1rem); color: #d1d5db; }
 
+    /* 중앙 메인 카드 (남은 높이에 맞춰 자동 조절) */
     .main-card {
       width: 100%;
       max-width: 960px;
-      flex: 1;
-      margin: 1.2rem 0;
+      flex: 1 1 auto;
+      min-height: 0; /* flex 자식이 부모 높이를 넘치지 않게 방지 */
       background: #1f2937;
-      border-radius: 24px;
-      border: 4px solid #374151;
+      border-radius: 18px;
+      border: 3px solid #374151;
       display: flex;
       flex-direction: column;
       justify-content: center;
       align-items: center;
       text-align: center;
-      padding: 1.5rem;
-      transition: all 0.25s ease;
+      padding: clamp(0.6rem, 1.5vh, 1.2rem);
+      gap: clamp(0.4rem, 1.2vh, 0.75rem);
+      transition: background-color 0.25s ease, border-color 0.25s ease;
     }
     .main-card.success { background: #064e3b; border-color: #10b981; }
     .main-card.warning { background: #78350f; border-color: #f59e0b; }
     .main-card.error   { background: #7f1d1d; border-color: #ef4444; }
     .main-card.loading { background: #1e3a8a; border-color: #3b82f6; }
 
+    /* 정사각형 카메라 영역 (화면 높이·너비 중 작은 값 기준으로 자동 축소) */
     #reader-wrapper {
-      width: 100%;
-      max-width: 340px;
-      border-radius: 16px;
+      width: min(56vw, 34dvh, 260px);
+      height: min(56vw, 34dvh, 260px);
+      flex-shrink: 0;
+      aspect-ratio: 1 / 1;
+      border-radius: 14px;
       overflow: hidden;
       border: 3px solid #4b5563;
       background: #000;
-      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
-    #reader { width: 100%; }
+    #reader {
+      width: 100% !important;
+      height: 100% !important;
+    }
+    #reader video {
+      width: 100% !important;
+      height: 100% !important;
+      object-fit: cover !important;
+    }
     #reader__dashboard_section_csr span,
     #reader__dashboard_section_swaplink { display: none !important; }
 
-    .status-title { font-size: 1.9rem; font-weight: 700; margin-bottom: 0.4rem; word-break: keep-all; }
-    .status-sub { font-size: 1.15rem; color: #d1d5db; }
+    .status-title {
+      font-size: clamp(1.05rem, 3vw, 1.7rem);
+      font-weight: 700;
+      line-height: 1.25;
+      word-break: keep-all;
+    }
+    .status-sub {
+      font-size: clamp(0.8rem, 2vw, 1.05rem);
+      color: #d1d5db;
+      line-height: 1.25;
+    }
 
     .input-area {
-      margin-top: 1rem;
       width: 100%;
-      max-width: 340px;
+      max-width: 280px;
+      flex-shrink: 0;
     }
     #barcodeInput {
       width: 100%;
-      padding: 0.7rem 1rem;
-      font-size: 1.05rem;
+      padding: clamp(0.45rem, 1vh, 0.65rem) 0.8rem;
+      font-size: clamp(0.9rem, 2.2vw, 1rem);
       text-align: center;
       border-radius: 10px;
       border: 1px solid #4b5563;
@@ -92,42 +124,69 @@
       outline: none;
     }
 
+    /* 하단 상태 및 버튼 영역 */
     .footer {
       width: 100%;
       max-width: 960px;
+      flex-shrink: 0;
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
+      flex-direction: column;
+      gap: 0.45rem;
     }
     .status-badges {
       display: flex;
-      flex-direction: column;
-      gap: 4px;
-      font-size: 0.9rem;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.25rem 0.8rem;
+      font-size: clamp(0.72rem, 1.8vw, 0.88rem);
       color: #9ca3af;
+      padding: 0 0.2rem;
     }
-    .focus-indicator { display: flex; align-items: center; gap: 8px; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; background: #6b7280; display: inline-block; }
+    .focus-indicator { display: flex; align-items: center; gap: 6px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; display: inline-block; flex-shrink: 0; }
 
-    .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn-group {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.5rem;
+      width: 100%;
+    }
     .btn-action {
       background: #374151;
       color: #f9fafb;
       border: none;
-      padding: 0.8rem 1.2rem;
-      font-size: 0.95rem;
-      font-weight: 600;
+      padding: clamp(0.6rem, 1.4vh, 0.85rem) 0.4rem;
+      font-size: clamp(0.82rem, 2.2vw, 1rem);
+      font-weight: 700;
       border-radius: 10px;
       cursor: pointer;
+      white-space: nowrap;
     }
-    .btn-action:hover { background: #4b5563; }
+    .btn-action:active { transform: scale(0.97); }
     .btn-cam { background: #2563eb; }
-    .btn-cam:hover { background: #1d4ed8; }
     .btn-nfc { background: #059669; }
-    .btn-nfc:hover { background: #047857; }
 
+    /* 태블릿/PC 넓은 화면에서는 하단 상태와 버튼을 한 줄로 배치 */
+    @media (min-width: 720px) {
+      .footer {
+        flex-direction: row;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .status-badges {
+        flex-direction: column;
+        gap: 4px;
+      }
+      .btn-group {
+        width: auto;
+        display: flex;
+      }
+      .btn-action {
+        padding: 0.75rem 1.2rem;
+      }
+    }
+
+    /* 수동 체크 모달 */
     .modal-backdrop {
       display: none;
       position: fixed;
@@ -136,34 +195,35 @@
       justify-content: center;
       align-items: center;
       z-index: 100;
+      padding: 1rem;
     }
     .modal {
       background: #1f2937;
-      width: 90%;
-      max-width: 500px;
+      width: 100%;
+      max-width: 480px;
       border-radius: 16px;
-      padding: 1.8rem;
+      padding: 1.4rem;
       box-shadow: 0 10px 30px rgba(0,0,0,0.5);
     }
-    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
-    .modal-header h2 { font-size: 1.4rem; }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.8rem; }
+    .modal-header h2 { font-size: 1.25rem; }
     .btn-close { background: none; border: none; color: #9ca3af; font-size: 1.8rem; cursor: pointer; }
     #searchInput {
       width: 100%;
-      padding: 0.8rem 1rem;
-      font-size: 1.1rem;
+      padding: 0.7rem 0.9rem;
+      font-size: 1rem;
       border-radius: 8px;
       border: 1px solid #4b5563;
       background: #111827;
       color: #fff;
-      margin-bottom: 1rem;
+      margin-bottom: 0.8rem;
     }
-    .emp-list { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; }
+    .emp-list { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 0.45rem; }
     .emp-item {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 0.9rem 1rem;
+      padding: 0.8rem 0.9rem;
       background: #374151;
       border-radius: 8px;
       cursor: pointer;
@@ -179,7 +239,7 @@
       <div class="time" id="timeText">00:00:00</div>
     </div>
     <div class="count-box">
-      <div class="label">오늘 점심 식수 인원</div>
+      <div class="label">오늘 점심 식수</div>
       <div><span class="number" id="todayCount">0</span> <span class="unit">명</span></div>
     </div>
   </div>
@@ -193,17 +253,17 @@
     <div class="status-sub" id="statusSub">카메라에 QR을 비추거나 기기 뒷면에 출입카드를 대주세요.</div>
 
     <div class="input-area">
-      <input type="text" id="barcodeInput" placeholder="사번 또는 카드 UID 직접 입력" autocomplete="off">
+      <input type="text" id="barcodeInput" placeholder="사번 또는 카드 UID 입력" autocomplete="off">
     </div>
   </div>
 
   <div class="footer">
     <div class="status-badges">
       <div class="focus-indicator">
-        <span class="dot" id="camDot"></span> <span id="camStatusText">전면 카메라 대기 중</span>
+        <span class="dot" id="camDot"></span> <span id="camStatusText">카메라 대기 중</span>
       </div>
       <div class="focus-indicator">
-        <span class="dot" id="nfcDot"></span> <span id="nfcStatusText">NFC 대기 중 ('NFC 켜기' 버튼을 눌러주세요)</span>
+        <span class="dot" id="nfcDot"></span> <span id="nfcStatusText">NFC 대기 중 ('NFC 켜기' 터치)</span>
       </div>
     </div>
     <div class="btn-group">
@@ -225,8 +285,9 @@
   </div>
 
   <script>
-    // ★ 배포한 Google Apps Script 웹 앱 URL을 아래에 붙여넣으세요.
+    // ★ 배포한 Google Apps Script 웹 앱 URL과 API_KEY를 확인하세요.
     const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/여기에_웹앱_URL_붙여넣기/exec';
+    const API_KEY = 'lunchgy3c';
 
     let employees = [];
     let isProcessing = false;
@@ -306,7 +367,7 @@
 
       const config = {
         fps: 25,
-        qrbox: { width: 250, height: 250 },
+        qrbox: { width: 180, height: 180 },
         videoConstraints: {
           facingMode: "user",
           width: { ideal: 1280 },
@@ -320,10 +381,10 @@
         onQrScanSuccess,
         () => {}
       ).then(() => {
-        document.getElementById('camStatusText').textContent = '전면 카메라 고속 스캔 작동 중';
+        document.getElementById('camStatusText').textContent = '전면 카메라 작동 중';
         document.getElementById('camDot').style.background = '#10b981';
       }).catch(err => {
-        document.getElementById('camStatusText').textContent = '카메라 권한 오류: ' + err;
+        document.getElementById('camStatusText').textContent = '카메라 권한 오류';
         document.getElementById('camDot').style.background = '#ef4444';
       });
     }
@@ -343,13 +404,13 @@
       const btnNfc = document.getElementById('btnNfc');
 
       if (!('NDEFReader' in window)) {
-        nfcText.textContent = 'NFC 미지원 브라우저 (안드로이드 Chrome만 지원)';
+        nfcText.textContent = 'NFC 미지원 (안드로이드 Chrome 전용)';
         nfcDot.style.background = '#f59e0b';
         return;
       }
 
       if (isNfcRunning) {
-        nfcText.textContent = 'NFC 태그 대기 중 (이미 활성화됨)';
+        nfcText.textContent = 'NFC 대기 중 (활성화됨)';
         return;
       }
 
@@ -360,7 +421,7 @@
 
         isNfcRunning = true;
         btnNfc.textContent = 'NFC 작동 중';
-        nfcText.textContent = 'NFC 카드 대기 중 (뒷면에 캡스 카드를 태그하세요)';
+        nfcText.textContent = 'NFC 대기 중 (뒷면에 카드 태그)';
         nfcDot.style.background = '#10b981';
 
         ndef.onreading = (event) => {
@@ -371,17 +432,17 @@
         };
 
         ndef.onreadingerror = () => {
-          nfcText.textContent = '카드 읽기 실패 - 다시 천천히 태그해 주세요';
+          nfcText.textContent = '인식 실패 - 다시 태그하세요';
           nfcDot.style.background = '#f59e0b';
         };
       } catch (error) {
         isNfcRunning = false;
-        nfcText.textContent = 'NFC 권한 오류 또는 꺼짐: ' + error.message;
+        nfcText.textContent = 'NFC 오류: ' + error.message;
         nfcDot.style.background = '#ef4444';
       }
     }
 
-    // 5. QR/NFC 공통 중복 호출 방지 필터
+    // 5. QR/NFC 공통 중복 방지 필터
     function onQrScanSuccess(decodedText) {
       handleDetectedCode(decodedText, '카메라QR');
     }
@@ -391,7 +452,6 @@
       const code = String(rawCode).trim();
       if (!code || isProcessing) return;
 
-      // 동일 코드가 3.5초 이내에 연속으로 들어오는 현상 방지
       if (code === lastScannedCode && (now - lastScanTime) < 3500) {
         return;
       }
@@ -401,10 +461,11 @@
       submitCheckIn(code, checkType);
     }
 
-    // 6. 초기 데이터 로드
+    // 6. 초기 데이터 로드 (Code.gs GET 방식)
     async function loadInitialData() {
       try {
-        const res = await fetch(GAS_WEB_APP_URL);
+        const url = `${GAS_WEB_APP_URL}?key=${encodeURIComponent(API_KEY)}&action=init`;
+        const res = await fetch(url);
         const data = await res.json();
         todayCountEl.textContent = data.todayCount || 0;
         employees = data.employees || [];
@@ -417,14 +478,13 @@
       loadInitialData();
       startFrontCamera();
 
-      // Web NFC는 브라우저 보안상 버튼 터치가 필요하므로 미지원 여부만 먼저 표시
       if (!('NDEFReader' in window)) {
-        document.getElementById('nfcStatusText').textContent = 'NFC 미지원 기기 (QR 스캔 사용 가능)';
+        document.getElementById('nfcStatusText').textContent = 'NFC 미지원 (QR 스캔 사용)';
         document.getElementById('nfcDot').style.background = '#6b7280';
       }
     };
 
-    // 7. 직접 사번 / 카드 UID 입력(Enter)
+    // 7. 직접 입력(Enter)
     barcodeInput.addEventListener('keydown', function(e) {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -435,23 +495,17 @@
       }
     });
 
-    // 8. 서버 전송 (Apps Script POST 호출)
+    // 8. 서버 전송 (Code.gs GET 방식)
     async function submitCheckIn(code, checkType) {
       isProcessing = true;
       barcodeInput.value = '';
       clearTimeout(resetTimer);
 
-      setCardState('loading', '확인 중입니다...', `인식 방식: ${checkType} (${code})`);
+      setCardState('loading', '확인 중입니다...', `${checkType}: ${code}`);
 
       try {
-        const response = await fetch(GAS_WEB_APP_URL, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'text/plain;charset=utf-8'
-          },
-          body: JSON.stringify({ code: code, checkType: checkType })
-        });
-
+        const url = `${GAS_WEB_APP_URL}?key=${encodeURIComponent(API_KEY)}&action=checkin&code=${encodeURIComponent(code)}&type=${encodeURIComponent(checkType)}`;
+        const response = await fetch(url);
         const res = await response.json();
         isProcessing = false;
 
